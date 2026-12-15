@@ -11,27 +11,21 @@ LABEL Description="Image for building and debugging arm-embedded projects using 
 LABEL maintainer="Rob McKay"
 
 # wget is needed to get the clang key and ARM toolchain
-RUN apt-get update && apt-get install -y -f  --no-install-recommends wget software-properties-common ca-certificates manpages- manpages-dev- 
+RUN apt-get update && apt-get upgrade -y && \
+    apt-get install -y -f --no-install-recommends software-properties-common wget ca-certificates curl manpages- manpages-dev- && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
 
-# Copy the CA certificate from the context to the build container
-#COPY zscaler-root-ca.crt /usr/local/share/ca-certificates/
-#COPY zscaler-root-ca-zscalertwo.net.crt /usr/local/share/ca-certificates/
-#COPY zscaler-root-ca-t.crt /usr/local/share/ca-certificates/
+# Copy the CA certificates from the context to the build container
+COPY zscaler-root-ca.crt zscaler-root-ca-zscalertwo.net.crt zscaler-root-ca-t.crt /usr/local/share/ca-certificates/
 # Update the CA certificates in the container
 RUN update-ca-certificates
 
-RUN wget -qO - https://apt.llvm.org/llvm-snapshot.gpg.key | tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-RUN apt-add-repository "deb https://apt.llvm.org/noble/ llvm-toolchain-noble main" && \
+RUN wget -qO - https://apt.llvm.org/llvm-snapshot.gpg.key | tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc && \
+    apt-get update && \
+    apt-add-repository "deb https://apt.llvm.org/noble/ llvm-toolchain-noble main" && \
     apt-add-repository "deb https://apt.llvm.org/noble/ llvm-toolchain-noble-${CLANG_TIDY_VER} main" && \
-    apt-get update
-
-#RUN apt-get install -y clang-tidy-${CLANG_TIDY_VER}
-
-#RUN apt update && apt upgrade -y
-
-# wget is needed to get the toolchain
-
-RUN apt-get update && \
+    apt-get update && \
     apt-get install -y -f libc6-dev \
         bc \
         binutils \
@@ -39,43 +33,53 @@ RUN apt-get update && \
         bison \
         build-essential \
         bzip2 \
+        clang-tidy-${CLANG_TIDY_VER}  \
         flex \
         gcc-${HOST_GCC_VER} \
         g++-${HOST_GCC_VER} \
         libssl-dev \
         python3 \
-        python3-pip \
         python3-venv \
-        pylint \
         git \
         zip \
-        manpages- manpages-dev- --no-install-recommends && \
+        manpages- manpages-dev- \
+        python3-zipp- python3-importlib-metadata- python3-jwt- python3-logilab-common- \
+        software-properties-common- python3-cryptography- python3-httplib2- python3-setuptools- \
+        --no-install-recommends && \
     apt-get install -y -f \
         check \
-        ninja-build
-
-RUN wget https://apt.llvm.org/llvm.sh && chmod +x llvm.sh &&  ./llvm.sh ${CLANG_TIDY_VER} clang  &&  apt-get install -y clang-tidy-${CLANG_TIDY_VER}
-
-RUN apt remove -y python3-cryptography
-
-RUN pip install --break-system-packages "cryptography>=42" "setuptools>=70" && \
+        ninja-build && \
+    wget -O /tmp/get-pip.py https://bootstrap.pypa.io/get-pip.py && \
+    python3 /tmp/get-pip.py --root-user-action=ignore --break-system-packages --no-cache-dir --upgrade "pip>=26.3.1" && \
+    rm /tmp/get-pip.py && \
+    python3 -m pip install --root-user-action=ignore --break-system-packages --no-cache-dir --upgrade \
+        "wheel>=0.46.2" "zipp>=3.19.1" "pylint>=4.0.9" "pygments>=2.20.0" "semver>=3.1.3" "setuptools>=84.1.0" "cryptography>=49.0.0" "httplib2>=0.32.0" && \
+    python3 -m pip check && \
     apt-get clean && \
-    rm -rf /var/lib/apt/lists/* && \
-    cpan install Digest::CRC
+    rm -rf /var/lib/apt/lists/*
+
+RUN cpan install Digest::CRC && \
+    rm -rf /root/.cpan/build /root/.cpan/sources /root/.cpan/Metadata && \
+    rm -f /usr/local/share/man/man3/Digest::CRC.3pm
 
 WORKDIR /opt
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-RUN wget https://github.com/Kitware/CMake/releases/download/v${CMAKE_VER}/cmake-${CMAKE_VER}-linux-x86_64.sh -O cmake-linux-x86_64.sh -q --no-check-certificate && \
+RUN wget https://github.com/Kitware/CMake/releases/download/v${CMAKE_VER}/cmake-${CMAKE_VER}-linux-x86_64.sh -O cmake-linux-x86_64.sh -q && \
     chmod +x cmake-linux-x86_64.sh && \
     ./cmake-linux-x86_64.sh  --prefix=/opt --include-subdir --skip-licence && \
-    rm cmake-linux-x86_64.sh
+    rm cmake-linux-x86_64.sh && \
+    rm -rf /opt/cmake-${CMAKE_VER}-linux-x86_64/doc/cmake/html \
+        /opt/cmake-${CMAKE_VER}-linux-x86_64/doc/cmake/CMake.qch \
+        /opt/cmake-${CMAKE_VER}-linux-x86_64/man \
+        /opt/cmake-${CMAKE_VER}-linux-x86_64/share/cmake-*/Help
 
 # get the toolchain
-RUN wget https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_GCC_VER}/binrel/arm-gnu-toolchain-${ARM_GCC_VER}-x86_64-arm-none-eabi.tar.xz -O gcc-arm-none-eabi.tar.xz -q --no-check-certificate && \
+RUN wget https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_GCC_VER}/binrel/arm-gnu-toolchain-${ARM_GCC_VER}-x86_64-arm-none-eabi.tar.xz -O gcc-arm-none-eabi.tar.xz -q && \
     mkdir $ARM_GCC_PATH && \
     tar xf gcc-arm-none-eabi.tar.xz -C $ARM_GCC_PATH --strip-components 1 && \
     rm gcc-arm-none-eabi.tar.xz && \
-    rm -rf $ARM_GCC_PATH/share/doc/ $ARM_GCC_PATH/share/gcc-arm-none-eabi/samples/
+    rm -rf $ARM_GCC_PATH/share/doc/ $ARM_GCC_PATH/share/gcc-arm-none-eabi/samples/ \
+        $ARM_GCC_PATH/share/info/ $ARM_GCC_PATH/share/man/
 
 # add the tools to the path
 ENV PATH="/opt/cmake-${CMAKE_VER}-linux-x86_64/bin:$ARM_GCC_PATH/bin:${PATH}"
